@@ -43,7 +43,7 @@
 //    To prevent zombie process, we have to send { method: "quit" }.
 import { existsSync } from 'fs'
 import { spawnSync } from 'child_process'
-import { join, dirname } from 'path'
+import { join, dirname, resolve, isAbsolute } from 'path'
 import { pathToFileURL } from 'url'
 import { createServer } from 'net'
 import { createRequire } from 'module'
@@ -64,7 +64,7 @@ const defaultRoot = win
 
 let npmRoot
 
-async function import_global(name) {
+function resolve_global(name) {
   let root = defaultRoot
   if (!existsSync(join(root, name))) {
     const npm = win ? 'npm.cmd' : 'npm'
@@ -76,7 +76,31 @@ async function import_global(name) {
   }
   // loader.cjs doesn't have to exist. We just need a place to resolve packages from.
   const require = createRequire(join(root, 'loader.cjs'))
-  return import(pathToFileURL(require.resolve(name)))
+  return require.resolve(name)
+}
+
+async function import_global(name) {
+  return import(pathToFileURL(resolve_global(name)))
+}
+
+// The daemon can serve several projects without changing its working directory.
+async function project_config(path) {
+  const config = await prettier.resolveConfig(path)
+  if (!config?.plugins?.length) return config;
+  const require = createRequire(resolve(path))
+  const plugins = config.plugins.map(plugin => {
+    if (typeof plugin !== 'string' || isAbsolute(plugin) || plugin.startsWith('.')) return plugin;
+    try {
+      return require.resolve(plugin)
+    } catch {
+      try {
+        return resolve_global(plugin)
+      } catch {
+        return plugin // Let Prettier resolve the original name or report the error.
+      }
+    }
+  })
+  return { ...config, plugins }
 }
 
 function find_ignore_path(p) {
@@ -169,7 +193,12 @@ class Prettied {
   }
   async getFileInfo({ path }) {
     let ignorePath = find_ignore_path(path)
-    return prettier.getFileInfo(path, { ignorePath, resolveConfig: true })
+    const info = await prettier.getFileInfo(path, { ignorePath, resolveConfig: false })
+    if (info.ignored) return info;
+    const config = await project_config(path)
+    if (config?.parser) return { ...info, inferredParser: config.parser };
+    if (!config?.plugins?.length) return info;
+    return prettier.getFileInfo(path, { plugins: config.plugins, resolveConfig: false })
   }
   async clearConfigCache(_) {
     await prettier.clearConfigCache()
@@ -184,7 +213,7 @@ class Prettied {
     return { formatted: format(path, contents, { tabSize }) }
   }
   async format({ path, contents, parser, cursor }) {
-    const config = await prettier.resolveConfig(path)
+    const config = await project_config(path)
     // `filepath` is required for preserving <T> in .ts files instead of generating <T,>.
     // https://github.com/prettier/prettier/blob/724bb0c/src/language-js/print/type-parameters.js#L36-L48
     const options = { ...config, filepath: path, parser, cursorOffset: cursor }

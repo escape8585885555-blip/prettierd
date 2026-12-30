@@ -25,6 +25,30 @@ sys.modules["plugin"] = plugin
 spec.loader.exec_module(plugin)
 
 
+def check_plugins(folder):
+    # One daemon should resolve the same plugin name separately for each project.
+    for project in ("a", "b"):
+        root = folder / project
+        package = root / "node_modules" / "prettier-plugin-example"
+        package.mkdir(parents=True)
+        (root / ".prettierrc").write_text('{"plugins":["prettier-plugin-example"]}')
+        (package / "index.js").write_text("""
+module.exports = {
+  languages: [{ name: "Example", extensions: [".example"], parsers: ["example"] }],
+  parsers: { example: { astFormat: "example", parse: text => ({ text }),
+    locStart: () => 0, locEnd: node => node.text.length } },
+  printers: { example: { print: path => "%s " + path.node.text } }
+}
+""" % project)
+    for project in ("a", "b", "a"):
+        path = str(folder / project / "file.example")
+        info = json.loads(plugin.call("getFileInfo", {"path": path}))
+        assert info["ok"]["inferredParser"] == "example", info
+        params = {"path": path, "contents": "text", "parser": "example"}
+        result = json.loads(plugin.call("format", params))
+        assert result["ok"]["formatted"] == project + " text", result
+
+
 def check(folder):
     view = Mock()
     view.file_name.return_value = str(folder / "app.ts")
@@ -113,6 +137,7 @@ with tempfile.TemporaryDirectory() as folder:
     try:
         assert json.loads(proc.stdout.readline())["ok"] == plugin.server[1]
         plugin.ready = True
+        check_plugins(Path(folder))
         check(Path(folder))
         plugin.quit_away()
         assert proc.wait(timeout=5) == 0

@@ -79,12 +79,16 @@ hfmt picks up the indentation from `.editorconfig` and skips files in
 
 ## Plugins
 
-Since this plugin loads prettier from npm global scope, it can only loads plugins installed globally too.
-So for example if you're using [`prettier-plugin-tailwindcss`](https://github.com/tailwindlabs/prettier-plugin-tailwindcss) in your project, you should install it globally to make it work:
+List plugins in your Prettier configuration. The daemon looks for each plugin
+from the file being formatted first, then in the global npm installation.
+For example, to sort Tailwind CSS classes in one project, run this in its root:
 
 ```bash
-npm i -g prettier-plugin-tailwindcss
+npm install --save-dev prettier-plugin-tailwindcss
 ```
+
+Then add `"plugins": ["prettier-plugin-tailwindcss"]` to your `.prettierrc`.
+Prettier itself still needs to be installed globally.
 
 ## Vendors
 
