@@ -3,8 +3,7 @@ import socket, json
 
 # tcp_request(('localhost', 9870), { "method": "quit" }) => "data"
 def tcp_request(server, request):
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
-        client.connect(server)
+    with socket.create_connection(server) as client:
         client.sendall(bytes(json.dumps(request), "utf-8"))
         client.shutdown(socket.SHUT_WR)
         data = b""
